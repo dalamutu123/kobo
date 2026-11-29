@@ -40,20 +40,183 @@ struct Vm {
 
 impl Vm {
     fn run(&mut self) -> Result<(), RuntimeError> {
-        // TODO(you): the dispatch loop: one match over Op. Spec 6.1 requires it to print
-        //            exactly what the interpreter prints, down to the exit code.
-        todo!("Vm::run")
+        loop {
+            let (func_idx, ip, base) = {
+                let frame = self.frame_mut();
+                let info = (frame.function, frame.ip, frame.base);
+                frame.ip += 1;
+                info
+            };
+
+            let (op, line) = {
+                let chunk = self.chunk(func_idx);
+                if ip >= chunk.code.len() {
+                    return Ok(()); // Should not happen if bytecode is well-formed
+                }
+                (chunk.code[ip], chunk.lines[ip])
+            };
+
+            match op {
+                Op::Constant(idx) => {
+                    let value = self.chunk(func_idx).constants[idx].clone();
+                    self.stack.push(value);
+                }
+                Op::Nil => self.stack.push(Value::Nil),
+                Op::True => self.stack.push(Value::Bool(true)),
+                Op::False => self.stack.push(Value::Bool(false)),
+                Op::Pop => {
+                    self.pop();
+                }
+                Op::DefineGlobal(idx) => {
+                    let name = self.name(func_idx, idx);
+                    let value = self.pop();
+                    self.globals.insert(name, value);
+                }
+                Op::GetGlobal(idx) => {
+                    let name = self.name(func_idx, idx);
+                    let value = self.globals.get(&name).cloned().ok_or_else(|| {
+                        error(line, &format!("Variable '{}' is not defined.", name))
+                    })?;
+                    self.stack.push(value);
+                }
+                Op::SetGlobal(idx) => {
+                    let name = self.name(func_idx, idx);
+                    let value = self.peek().clone();
+                    if self.globals.contains_key(&name) {
+                        self.globals.insert(name, value);
+                    } else {
+                        return Err(error(line, &format!("Variable '{}' is not defined.", name)));
+                    }
+                }
+                Op::GetLocal(slot) => {
+                    let value = self.stack[base + slot].clone();
+                    self.stack.push(value);
+                }
+                Op::SetLocal(slot) => {
+                    let value = self.peek().clone();
+                    self.stack[base + slot] = value;
+                }
+                Op::Equal => {
+                    let (a, b) = self.pop_two();
+                    self.stack.push(Value::Bool(values_equal(&a, &b)));
+                }
+                Op::NotEqual => {
+                    let (a, b) = self.pop_two();
+                    self.stack.push(Value::Bool(!values_equal(&a, &b)));
+                }
+                Op::Greater => {
+                    self.compare(line, |a, b| a > b)?;
+                }
+                Op::GreaterEqual => {
+                    self.compare(line, |a, b| a >= b)?;
+                }
+                Op::Less => {
+                    self.compare(line, |a, b| a < b)?;
+                }
+                Op::LessEqual => {
+                    self.compare(line, |a, b| a <= b)?;
+                }
+                Op::Add => {
+                    let (a, b) = self.pop_two();
+                    match (a, b) {
+                        (Value::Number(x), Value::Number(y)) => {
+                            self.stack.push(Value::Number(x + y));
+                        }
+                        (Value::Str(x), Value::Str(y)) => {
+                            self.stack.push(Value::Str(format!("{}{}", x, y)));
+                        }
+                        _ => return Err(error(line, "Operands must be two numbers or two strings.")),
+                    }
+                }
+                Op::Subtract => {
+                    self.arith(line, |a, b| a - b)?;
+                }
+                Op::Multiply => {
+                    self.arith(line, |a, b| a * b)?;
+                }
+                Op::Divide => {
+                    let (a, b) = self.numbers(line)?;
+                    if b == 0.0 {
+                        return Err(error(line, "Division by zero."));
+                    }
+                    self.stack.push(Value::Number(a / b));
+                }
+                Op::Not => {
+                    let value = self.pop();
+                    self.stack.push(Value::Bool(!value.is_truthy()));
+                }
+                Op::Negate => {
+                    match self.pop() {
+                        Value::Number(n) => self.stack.push(Value::Number(-n)),
+                        _ => return Err(error(line, "Operand must be a number.")),
+                    }
+                }
+                Op::Print => {
+                    let value = self.pop();
+                    println!("{}", value);
+                }
+                Op::Jump(target) => {
+                    self.frame_mut().ip = target;
+                }
+                Op::JumpIfFalse(target) => {
+                    if !self.peek().is_truthy() {
+                        self.frame_mut().ip = target;
+                    }
+                }
+                Op::Call(argc) => {
+                    self.call(argc, line)?;
+                }
+                Op::Return => {
+                    let result = self.pop();
+                    self.frames.pop();
+                    if self.frames.is_empty() {
+                        // Script finished
+                        return Ok(());
+                    }
+                    // Function call: push return value
+                    self.stack.push(result);
+                }
+            }
+        }
     }
 
     /// The callee sits under its arguments, and the arguments are already where the new
     /// frame's slots need them. Nothing is moved.
     fn call(&mut self, argc: usize, line: usize) -> Result<(), RuntimeError> {
-        // TODO(you): spec 4.3 again, on a stack instead of a tree: the arguments are already
-        //            lying where the callee's slots need them.
-        todo!("Vm::call")
+        if self.frames.len() >= MAX_FRAMES {
+            return Err(error(line, "Stack overflow."));
+        }
+        // The callee is at stack[stack.len() - argc - 1]
+        let callee_idx = self.stack.len() - argc - 1;
+        let callee = self.stack[callee_idx].clone();
+
+        match callee {
+            Value::Function { index, .. } => {
+                let func = &self.bytecode.functions[index];
+                if argc != func.arity {
+                    return Err(error(
+                        line,
+                        &format!(
+                            "Expected {} arguments but got {}.",
+                            func.arity, argc
+                        ),
+                    ));
+                }
+                // New frame: base points to the callee's slot (which is argc slots below top)
+                let base = self.stack.len() - argc - 1;
+                self.frames.push(Frame {
+                    function: Some(index),
+                    ip: 0,
+                    base,
+                });
+                Ok(())
+            }
+            _ => Err(error(line, "This value is not a function.")),
+        }
     }
 
     // --- primitives -------------------------------------------------------------------
+
 
     fn chunk(&self, function: Option<usize>) -> &Chunk {
         match function {
@@ -110,6 +273,16 @@ impl Vm {
         let (a, b) = self.numbers(line)?;
         self.stack.push(Value::Bool(f(a, b)));
         Ok(())
+    }
+}
+
+fn values_equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Nil, Value::Nil) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Number(a), Value::Number(b)) => a == b,
+        (Value::Str(a), Value::Str(b)) => a == b,
+        _ => false,
     }
 }
 
