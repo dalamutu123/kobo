@@ -36,8 +36,93 @@ pub fn interpret(program: &Program) -> Result<(), RuntimeError> {
 }
 
 fn execute(stmt: &Stmt, env: &mut Environment, program: &Program) -> Exec<()> {
-    // TODO(you): spec 4: run one statement.
-    todo!("execute")
+    match stmt {
+        Stmt::Expression(e) => {
+            evaluate(e, env, program)?;
+            Ok(())
+        }
+        Stmt::Print(e) => {
+            let value = evaluate(e, env, program)?;
+            println!("{}", value);
+            Ok(())
+        }
+        Stmt::Var { name, initialiser, slot } => {
+            let value = match initialiser {
+                Some(e) => evaluate(e, env, program)?,
+                None => Value::Nil,
+            };
+            // Bind in the current scope (resolver already determined slot/global)
+            if let Some(slot) = slot {
+                // Local: declare in the innermost scope
+                env.declare(&name.lexeme, value);
+            } else {
+                // Global
+                env.declare(&name.lexeme, value);
+            }
+            Ok(())
+        }
+        Stmt::Block { body, .. } => {
+            env.push_scope();
+            for stmt in body {
+                match execute(stmt, env, program) {
+                    Ok(()) => {}
+                    Err(Flow::Return(v)) => {
+                        env.pop_scope();
+                        return Err(Flow::Return(v));
+                    }
+                    Err(Flow::Error(e)) => {
+                        env.pop_scope();
+                        return Err(Flow::Error(e));
+                    }
+                }
+            }
+            env.pop_scope();
+            Ok(())
+        }
+        Stmt::If { condition, then_branch, else_branch } => {
+            let cond = evaluate(condition, env, program)?;
+            if cond.is_truthy() {
+                execute(then_branch, env, program)
+            } else if let Some(alt) = else_branch {
+                execute(alt, env, program)
+            } else {
+                Ok(())
+            }
+        }
+        Stmt::While { condition, body } => {
+            loop {
+                let cond = evaluate(condition, env, program)?;
+                if !cond.is_truthy() {
+                    break;
+                }
+                match execute(body, env, program) {
+                    Ok(()) => {}
+                    Err(Flow::Return(v)) => return Err(Flow::Return(v)),
+                    Err(Flow::Error(e)) => return Err(Flow::Error(e)),
+                }
+            }
+            Ok(())
+        }
+        Stmt::Function { index, name, slot } => {
+            let func = Value::Function {
+                index: *index,
+                name: name.clone(),
+            };
+            if let Some(slot) = slot {
+                env.declare(name, func);
+            } else {
+                env.declare(name, func);
+            }
+            Ok(())
+        }
+        Stmt::Return(value) => {
+            let v = match value {
+                Some(e) => evaluate(e, env, program)?,
+                None => Value::Nil,
+            };
+            Err(Flow::Return(v))
+        }
+    }
 }
 
 fn evaluate(expr: &Expr, env: &mut Environment, program: &Program) -> Exec<Value> {
