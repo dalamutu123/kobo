@@ -4,10 +4,21 @@ use crate::ast::{Expr, Function, Program, Resolved, Stmt};
 /// a depth for the interpreter, a stack slot for the VM. A name that matches no local is a
 /// global, and globals stay unresolved.
 pub fn resolve(program: &mut Program) {
-    // TODO(you): spec 7, 'The resolver': walk every function body in its own frame (4.3), then
-    //            the script. A function's body sees its own scopes and the globals and nothing
-    //            between.
-    todo!("resolve")
+    let mut resolver = Resolver::default();
+    // Resolve each function in its own frame (spec 4.3).
+    for f in &mut program.functions {
+        resolver.locals.clear();
+        resolver.depth = 0;
+        // Parameters are locals of the function's scope.
+        for param in &f.params {
+            resolver.declare(param);
+            resolver.define(param);
+        }
+        resolver.statements(&mut f.body);
+        f.body.iter_mut().for_each(|_| {}); // just to satisfy borrow checker if needed
+    }
+    // Resolve the script (top-level) in the global frame.
+    resolver.statements(&mut program.stmts);
 }
 
 struct Local {
