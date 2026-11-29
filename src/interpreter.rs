@@ -126,9 +126,140 @@ fn execute(stmt: &Stmt, env: &mut Environment, program: &Program) -> Exec<()> {
 }
 
 fn evaluate(expr: &Expr, env: &mut Environment, program: &Program) -> Exec<Value> {
-    // TODO(you): spec 2 and 4.1: evaluate one expression to a Value. Truthiness, equality
-    //            across kinds and short-circuiting are all specified.
-    todo!("evaluate")
+    match expr {
+        Expr::Literal { value, .. } => Ok(value.clone()),
+        Expr::Grouping(inner) => evaluate(inner, env, program),
+        Expr::Variable { name, at } => match at {
+            Resolved::Global => env
+                .get_global(&name.lexeme)
+                .cloned()
+                .ok_or_else(|| undefined(name)),
+            Resolved::Local { depth, slot } => env
+                .get_at(*depth, &name.lexeme)
+                .cloned()
+                .ok_or_else(|| undefined(name)),
+        },
+        Expr::Assign { name, value, at } => {
+            let val = evaluate(value, env, program)?;
+            match at {
+                Resolved::Global => {
+                    if env.assign_global(&name.lexeme, val.clone()) {
+                        Ok(val)
+                    } else {
+                        Err(undefined(name))
+                    }
+                }
+                Resolved::Local { depth, slot } => {
+                    if env.assign_at(*depth, &name.lexeme, val.clone()) {
+                        Ok(val)
+                    } else {
+                        Err(undefined(name))
+                    }
+                }
+            }
+        }
+        Expr::Call { callee, paren, args } => {
+            let callee_val = evaluate(callee, env, program)?;
+            let mut arg_vals = Vec::new();
+            for arg in args {
+                arg_vals.push(evaluate(arg, env, program)?);
+            }
+            match callee_val {
+                Value::Function { index, .. } => call(index, arg_vals, paren.line, env, program),
+                _ => Err(err(paren.line, "This value is not a function.")),
+            }
+        }
+        Expr::Unary { op, right } => {
+            let right_val = evaluate(right, env, program)?;
+            match op.kind {
+                TokenType::Minus => match right_val {
+                    Value::Number(n) => Ok(Value::Number(-n)),
+                    _ => Err(err(op.line, "Operand must be a number.")),
+                },
+                TokenType::Bang => Ok(Value::Bool(!right_val.is_truthy())),
+                _ => unreachable!(),
+            }
+        }
+        Expr::Binary { left, op, right } => {
+            let left_val = evaluate(left, env, program)?;
+            let right_val = evaluate(right, env, program)?;
+
+            match op.kind {
+                TokenType::Plus => match (&left_val, &right_val) {
+                    (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a + b)),
+                    (Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b))),
+                    _ => Err(err(op.line, "Operands must be two numbers or two strings.")),
+                },
+                TokenType::Minus => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    Ok(Value::Number(a - b))
+                }
+                TokenType::Star => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    Ok(Value::Number(a * b))
+                }
+                TokenType::Slash => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    if b == 0.0 {
+                        Err(err(op.line, "Division by zero."))
+                    } else {
+                        Ok(Value::Number(a / b))
+                    }
+                }
+                TokenType::Greater => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    Ok(Value::Bool(a > b))
+                }
+                TokenType::GreaterEqual => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    Ok(Value::Bool(a >= b))
+                }
+                TokenType::Less => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    Ok(Value::Bool(a < b))
+                }
+                TokenType::LessEqual => {
+                    let (a, b) = numbers(left_val, right_val, op.line)?;
+                    Ok(Value::Bool(a <= b))
+                }
+                TokenType::EqualEqual => Ok(Value::Bool(match (&left_val, &right_val) {
+                    (Value::Nil, Value::Nil) => true,
+                    (Value::Bool(a), Value::Bool(b)) => a == b,
+                    (Value::Number(a), Value::Number(b)) => a == b,
+                    (Value::Str(a), Value::Str(b)) => a == b,
+                    _ => false,
+                })),
+                TokenType::BangEqual => Ok(Value::Bool(match (&left_val, &right_val) {
+                    (Value::Nil, Value::Nil) => false,
+                    (Value::Bool(a), Value::Bool(b)) => a != b,
+                    (Value::Number(a), Value::Number(b)) => a != b,
+                    (Value::Str(a), Value::Str(b)) => a != b,
+                    _ => true,  // different kinds are never equal
+                })),
+                _ => unreachable!(),
+            }
+        }
+        Expr::Logical { left, op, right } => {
+            let left_val = evaluate(left, env, program)?;
+            match op.kind {
+                TokenType::Or => {
+                    if left_val.is_truthy() {
+                        Ok(left_val)
+                    } else {
+                        evaluate(right, env, program)
+                    }
+                }
+                TokenType::And => {
+                    if !left_val.is_truthy() {
+                        Ok(left_val)
+                    } else {
+                        evaluate(right, env, program)
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
 }
 
 /// Run a function body in a fresh frame: parameters in the frame's own scope, the
