@@ -54,6 +54,7 @@ fn instruction(c: &Chunk, op: Op) -> String {
         Op::Not => "NOT".to_string(),
         Op::Negate => "NEGATE".to_string(),
         Op::Print => "PRINT".to_string(),
+        Op::Assert => "ASSERT".to_string(),
         Op::Return => "RETURN".to_string(),
     }
 }

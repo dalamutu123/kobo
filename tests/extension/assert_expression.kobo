@@ -1,0 +1,4 @@
+var x = 3;
+assert(x > 2);
+assert(x == 4);
+// [line 3] Runtime error: Assertion failed.

@@ -36,6 +36,8 @@ pub enum Op {
     Not,
     Negate,
     Print,
+    /// Extension (row 9): fail if the top of the stack is falsey, otherwise discard it.
+    Assert,
 
     /// An absolute index into `code`, not a relative offset, so a disassembly shows
     /// the target directly.

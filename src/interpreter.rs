@@ -23,6 +23,20 @@ type Exec<T> = Result<T, Flow>;
 pub const MAX_FRAMES: usize = 500;
 
 pub fn interpret(program: &Program) -> Result<(), RuntimeError> {
+    // The tree walk uses Rust's own call stack, so give it a generous one. The explicit
+    // MAX_FRAMES check below then decides where "Stack overflow." is reported, exactly
+    // as it does on the VM.
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn_scoped(s, || interpret_on_big_stack(program))
+            .expect("could not start interpreter thread")
+            .join()
+            .unwrap_or_else(|_| panic!("interpreter thread panicked"))
+    })
+}
+
+fn interpret_on_big_stack(program: &Program) -> Result<(), RuntimeError> {
     let mut env = Environment::new();
     for stmt in &program.stmts {
         match execute(stmt, &mut env, program) {
@@ -121,6 +135,13 @@ fn execute(stmt: &Stmt, env: &mut Environment, program: &Program) -> Exec<()> {
                 None => Value::Nil,
             };
             Err(Flow::Return(v))
+        }
+        Stmt::Assert { expr, line } => {
+            let value = evaluate(expr, env, program)?;
+            if !value.is_truthy() {
+                return Err(err(*line, "Assertion failed."));
+            }
+            Ok(())
         }
     }
 }

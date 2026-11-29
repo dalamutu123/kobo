@@ -147,11 +147,25 @@ impl Parser {
             return self.return_statement();
         }
 
+        if self.matches(&[TokenType::Assert]) {
+            return self.assert_statement();
+        }
+
         let expr = self.expression()?;
         self.consume(TokenType::Semicolon, "Expect ';' after expression.")?;
         Ok(Stmt::Expression(expr))
 }
 
+
+    /// Extension (row 9): `assert(e);` - the error is reported on the `assert` line.
+    fn assert_statement(&mut self) -> Parsed<Stmt> {
+        let line = self.previous().line;
+        self.consume(TokenType::LParen, "Expect '(' after 'assert'.")?;
+        let expr = self.expression()?;
+        self.consume(TokenType::RParen, "Expect ')' after assert expression.")?;
+        self.consume(TokenType::Semicolon, "Expect ';' after assert.")?;
+        Ok(Stmt::Assert { expr, line })
+    }
 
     fn return_statement(&mut self) -> Parsed<Stmt> {
         let value = if !self.check(TokenType::Semicolon) {
@@ -469,7 +483,8 @@ impl Parser {
                 | TokenType::If
                 | TokenType::While
                 | TokenType::Print
-                | TokenType::Return => return,
+                | TokenType::Return
+                | TokenType::Assert => return,
                 _ => {}
             }
         }

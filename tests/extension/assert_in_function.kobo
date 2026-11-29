@@ -1,0 +1,8 @@
+fun check(x) {
+  assert(x);
+  return 1;
+}
+
+print check(2);      // expect: 1
+print check(nil);
+// [line 2] Runtime error: Assertion failed.

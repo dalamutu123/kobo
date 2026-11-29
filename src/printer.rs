@@ -31,6 +31,7 @@ pub fn statement(stmt: &Stmt, program: &Program) -> String {
             Some(e) => format!("(return {})", expression(e)),
             None => "(return)".to_string(),
         },
+        Stmt::Assert { expr, .. } => format!("(assert {})", expression(expr)),
         Stmt::If {
             condition,
             then_branch,

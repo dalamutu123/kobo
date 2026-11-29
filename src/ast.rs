@@ -112,4 +112,10 @@ pub enum Stmt {
         slot: Option<usize>,
     },
     Return(Option<Expr>),
+    /// Extension (row 9): `assert(e);` stops the program when `e` is falsey.
+    Assert {
+        expr: Expr,
+        /// The line of the `assert` keyword, for the runtime error.
+        line: usize,
+    },
 }

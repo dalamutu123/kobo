@@ -28,6 +28,7 @@ pub enum TokenType {
     Number,
 
     And,
+    Assert,
     Else,
     False,
     Fun,
@@ -74,6 +75,7 @@ impl TokenType {
             TokenType::Number => "NUMBER",
 
             TokenType::And => "AND",
+            TokenType::Assert => "ASSERT",
             TokenType::Else => "ELSE",
             TokenType::False => "FALSE",
             TokenType::Fun => "FUN",
@@ -94,6 +96,7 @@ impl TokenType {
 pub fn keyword(word: &str) -> Option<TokenType> {
     match word {
         "and" => Some(TokenType::And),
+        "assert" => Some(TokenType::Assert),
         "else" => Some(TokenType::Else),
         "false" => Some(TokenType::False),
         "fun" => Some(TokenType::Fun),

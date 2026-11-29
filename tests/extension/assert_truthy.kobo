@@ -1,0 +1,6 @@
+// Extension (row 9): a truthy assert does nothing at all.
+assert(true);
+assert(1);
+assert("text");
+assert(0);           // 0 is truthy in Kobo
+print "ok";          // expect: ok

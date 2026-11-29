@@ -1,0 +1,4 @@
+print "before";      // expect: before
+assert(false);
+print "after";
+// [line 2] Runtime error: Assertion failed.
