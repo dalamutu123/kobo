@@ -60,8 +60,30 @@ impl Resolver {
 
     /// `None` at the top level of the script, where a declaration is a global.
     fn define(&mut self, name: &str) -> Option<usize> {
-        // TODO(you): make it usable, and hand back its stack slot.
-        todo!("define")
+        if self.depth == 0 {
+            // Global: no slot.
+            // But we still need to mark any pending declaration at depth 0 as initialised.
+            for local in self.locals.iter_mut().rev() {
+                if local.name == name && !local.initialised && local.scope == 0 {
+                    local.initialised = true;
+                    break;
+                }
+            }
+            None
+        } else {
+            // Local: find the most recent uninitialised binding with this name at current depth.
+            for local in self.locals.iter_mut().rev() {
+                if local.name == name && !local.initialised && local.scope == self.depth {
+                    local.initialised = true;
+                    // The slot is its index in the locals vec.
+                    let slot = self.locals.iter().position(|l| {
+                        l.name == name && l.scope == self.depth && l.initialised
+                    }).unwrap();
+                    return Some(slot);
+                }
+            }
+            None
+        }
     }
 
     /// Innermost first, so the nearest declaration wins and an outer one stays shadowed.
