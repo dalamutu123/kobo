@@ -42,9 +42,12 @@ impl Resolver {
     /// Returns how many locals the scope held: the number of `Pop`s the bytecode
     /// compiler owes for leaving it.
     fn end_scope(&mut self) -> usize {
-        // TODO(you): close a scope and report how many locals died in it, which is how many
-        //            Pops the bytecode compiler owes.
-        todo!("end_scope")
+        let start_len = self.locals.len();
+        // Pop all locals declared at this depth.
+        self.locals.retain(|l| l.scope < self.depth);
+        let count = start_len - self.locals.len();
+        self.depth -= 1;
+        count
     }
 
     fn declare(&mut self, name: &str) {
