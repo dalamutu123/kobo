@@ -88,9 +88,20 @@ impl Resolver {
 
     /// Innermost first, so the nearest declaration wins and an outer one stays shadowed.
     fn lookup(&self, name: &str) -> Resolved {
-        // TODO(you): innermost binding first, skipping any still initialising. A name that
-        //            matches no local is a global (spec 7).
-        todo!("lookup")
+        // Innermost binding first, skipping any still initialising. A name that matches no local is a global (spec 7).
+        for (i, local) in self.locals.iter().enumerate().rev() {
+            if local.name == name {
+                if !local.initialised {
+                    // Still initialising — treat as not found, will resolve to outer or global.
+                    continue;
+                }
+                return Resolved::Local {
+                    depth: self.depth - local.scope,
+                    slot: i,
+                };
+            }
+        }
+        Resolved::Global
     }
 
     fn statements(&mut self, stmts: &mut [Stmt]) {
